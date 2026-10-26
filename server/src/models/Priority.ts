@@ -14,9 +14,8 @@ const prioritySchema = new Schema(
   { timestamps: true },
 );
 prioritySchema.index({ userId: 1, nameKey: 1 }, { unique: true });
-prioritySchema.pre('validate', function setKey(next) {
+prioritySchema.pre('validate', function setKey() {
   if (this.name) this.nameKey = this.name.trim().toLowerCase();
-  next();
 });
 prioritySchema.set('toJSON', {
   transform: (_d, ret: Record<string, unknown>) => {
