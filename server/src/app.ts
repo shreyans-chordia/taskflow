@@ -6,6 +6,7 @@ import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
 import { csrfProtection } from './middleware/csrf.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
+import { requireOriginSecret } from './middleware/originSecret.js';
 import { apiLimiter } from './middleware/rateLimit.js';
 import { api } from './routes/index.js';
 import { logger } from './utils/logger.js';
@@ -22,6 +23,8 @@ export function createApp() {
       crossOriginResourcePolicy: { policy: 'same-site' },
     }),
   );
+  // In production the API sits behind the web host's /api proxy; direct calls to its own URL are refused.
+  app.use(requireOriginSecret(env.ORIGIN_SECRET));
   // Only our own web app may call the API with cookies.
   app.use(
     cors({

@@ -41,3 +41,45 @@ describe('JWT_ACCESS_SECRET validation at boot', () => {
     expect(stderr).toContain('repetitive');
   });
 });
+
+describe('production boot checks for the deployment settings', () => {
+  const prod = {
+    NODE_ENV: 'production',
+    JWT_ACCESS_SECRET: 'kS3v9QxZ2pLm7TnB4wYc8HdJ1fRgA6uE0oVi5',
+    ORIGIN_SECRET: 'Zq8vN2xLp4Rt7Kw1Ys9Hb3Mc6Df0Gj5Ae',
+    MAIL_TRANSPORT: 'gmail',
+    GMAIL_CLIENT_ID: 'id.apps.googleusercontent.com',
+    GMAIL_CLIENT_SECRET: 'client-secret',
+    GMAIL_REFRESH_TOKEN: 'refresh-token',
+  };
+
+  it('starts with the Gmail API transport and an origin secret', () => {
+    expect(boot(prod).code).toBe(0);
+  });
+
+  it('refuses MAIL_TRANSPORT=gmail without a refresh token', () => {
+    const { code, stderr } = boot({ ...prod, GMAIL_REFRESH_TOKEN: '' });
+    expect(code).toBe(1);
+    expect(stderr).toContain('GMAIL_REFRESH_TOKEN');
+  });
+
+  it('refuses to start without ORIGIN_SECRET', () => {
+    const { code, stderr } = boot({ ...prod, ORIGIN_SECRET: '' });
+    expect(code).toBe(1);
+    expect(stderr).toContain('ORIGIN_SECRET');
+  });
+
+  it('refuses an unexpanded $ORIGIN_SECRET placeholder', () => {
+    const { code, stderr } = boot({ ...prod, ORIGIN_SECRET: '$ORIGIN_SECRET-padding-to-32-chars-xyz' });
+    expect(code).toBe(1);
+    expect(stderr).toContain('placeholder');
+  });
+
+  it('treats an empty ORIGIN_SECRET as unset outside production', () => {
+    expect(boot({ JWT_ACCESS_SECRET: prod.JWT_ACCESS_SECRET, ORIGIN_SECRET: '' }).code).toBe(0);
+  });
+
+  it('still refuses the console transport in production', () => {
+    expect(boot({ ...prod, MAIL_TRANSPORT: 'console' }).code).toBe(1);
+  });
+});
