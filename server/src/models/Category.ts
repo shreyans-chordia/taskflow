@@ -14,9 +14,8 @@ const categorySchema = new Schema(
   { timestamps: true },
 );
 categorySchema.index({ userId: 1, nameKey: 1 }, { unique: true });
-categorySchema.pre('validate', function setKey(next) {
+categorySchema.pre('validate', function setKey() {
   if (this.name) this.nameKey = this.name.trim().toLowerCase();
-  next();
 });
 categorySchema.set('toJSON', {
   transform: (_d, ret: Record<string, unknown>) => {
