@@ -15,7 +15,7 @@ flowchart LR
   SPA -- "JSON over HTTPS<br/>HttpOnly cookies + X-CSRF-Token" --> API
   subgraph Server
     API["Express 5 API<br/>helmet · CORS allow-list · CSRF · rate limits"]
-    Mail["Mailer<br/>SMTP / console / file / memory"]
+    Mail["Mailer<br/>Gmail API / SMTP / console / file / memory"]
     API --> Mail
   end
   API -- Mongoose 8 --> DB[("MongoDB")]

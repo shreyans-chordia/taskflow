@@ -26,7 +26,10 @@ the [security policy](../.github/SECURITY.md).
 | Account enumeration via "Forgot password?" | Same status, body and cookie for every email; unknown emails get a challenge that can never succeed; the email is sent after the response so timing does not differ | `forgotPassword` |
 | Inbox flooding through code requests | 10 code requests per IP per 15 min (every request counts), 60 s between resends, 5 codes per challenge, 10 code emails per account per hour | `middleware/rateLimit.ts`, `claimCodeEmail` |
 | Attacker keeps a session after the password is reset | A reset revokes every refresh token of the account, clears the lockout, deletes pending codes and emails a "password changed" notice | `resetPassword` |
-| Codes sent over a plain connection | SMTP uses implicit TLS (465) or must upgrade with STARTTLS (587, `requireTLS`); production refuses to boot without SMTP settings | `services/mailer.ts`, `config/env.ts` |
+| Codes sent over a plain connection | The Gmail API transport uses HTTPS only; SMTP uses implicit TLS (465) or must upgrade with STARTTLS (587, `requireTLS`); production refuses to boot without one of them | `services/gmail.ts`, `services/mailer.ts`, `config/env.ts` |
+| Mail credentials misused | The Gmail OAuth token is limited to the `gmail.send` scope of a dedicated account (it cannot read any inbox); token-endpoint errors are reduced to their error code before they can reach a log | `services/gmail.ts` |
+| Bypassing the web host to call the API directly | The web host forwards `/api/*` with an `x-origin-secret` header it sets itself; the API refuses every request without the right value (timing-safe compare) except `/api/health`, production refuses to boot without the secret, and the header is redacted from logs | `middleware/originSecret.ts`, `web/vercel.json` |
+| Script injection in the web app | Content-Security-Policy `default-src 'self'`, `script-src 'self'`, no inline scripts or styles, Google Fonts as the only third-party origins, `frame-ancestors 'none'`, plus HSTS and `nosniff` | `web/vercel.json` |
 | Account enumeration via sign-in | Same message and same work (dummy bcrypt compare) for unknown email and wrong password | `login` |
 | NoSQL operator injection | Strict zod schemas reject non-string values and unknown keys; Mongoose `sanitizeFilter` wraps any stray `$` operator; intentional operators are marked with `mongoose.trusted()` | `schemas/index.ts`, `db/connect.ts` |
 | Reading or editing another user's data (IDOR) | Every query is scoped by `userId` from the verified token; foreign ids return 404; category and priority ids are checked for ownership before they are attached to a task | controllers, `tests/tasks.test.ts` |
@@ -47,7 +50,9 @@ the [security policy](../.github/SECURITY.md).
 - **Email is a single second factor.** Whoever controls the inbox can reset the password. An authenticator app (TOTP)
   or passkeys would be stronger; they are not in the current scope.
 - **Rate limits are in-memory.** Fine for one instance; use a shared store (Redis) if the API is scaled out.
-- **The web app has no Content-Security-Policy yet.** It is set by whatever hosts the built files; add
-  `default-src 'self'` plus the Google Fonts origins when the deployment target is chosen.
-- **Supply chain**: `npm audit` runs in CI, Dependabot opens weekly update PRs for npm and GitHub Actions, CodeQL
+- **The web app's security headers depend on the host.** They are defined in `web/vercel.json`; another host
+  needs the same headers configured.
+- **The API sleeps on a free host.** Render's free tier stops the API after 15 idle minutes, which also clears the
+  in-memory rate-limit counters. A paid instance or a shared store removes both.
+- **Supply chain**: `npm audit` runs in CI, GitHub security alerts stay on, CodeQL
   scans every push and pull request, and gitleaks checks the full commit history for leaked secrets.
