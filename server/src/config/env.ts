@@ -30,19 +30,40 @@ const schema = z.object({
 
   /* ---------- email (one-time codes for two-step sign-in and password reset) ---------- */
   /**
-   * smtp: real email (required in production). console: the code is printed in the API log (local development).
+   * smtp: real email over SMTP. gmail: real email through the Gmail API over HTTPS, for hosts that block SMTP ports
+   * (Render's free tier). Production needs one of the two. console: the code is printed in the API log (local development).
    * file: each email is written as JSON to MAIL_OUTBOX_DIR (end-to-end tests). memory: kept in an array (unit tests).
    * Left empty, it picks smtp in production, memory in tests and console otherwise.
    */
-  MAIL_TRANSPORT: z.enum(['smtp', 'console', 'file', 'memory']).optional(),
+  MAIL_TRANSPORT: z.enum(['smtp', 'gmail', 'console', 'file', 'memory']).optional(),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   /** "true" for port 465 (TLS from the first byte); "false" for 587, which upgrades with STARTTLS. */
   SMTP_SECURE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
+  /** OAuth client and refresh token (scope gmail.send only) for MAIL_TRANSPORT=gmail. See README, "Deploying". */
+  GMAIL_CLIENT_ID: z.string().optional(),
+  GMAIL_CLIENT_SECRET: z.string().optional(),
+  GMAIL_REFRESH_TOKEN: z.string().optional(),
   MAIL_FROM: z.string().default('TaskFlow <no-reply@taskflow.local>'),
   MAIL_OUTBOX_DIR: z.string().default('.mail-outbox'),
+  /**
+   * Shared secret the web host (Vercel) adds as the x-origin-secret header when it forwards /api requests.
+   * When set, the API refuses any request without it, so the public API URL cannot be called directly.
+   * Required in production.
+   */
+  ORIGIN_SECRET: z.preprocess(
+    (v) => (v === '' ? undefined : v), // an empty line copied from .env.example means "not set"
+    z
+      .string()
+      .min(32, 'ORIGIN_SECRET must be at least 32 characters')
+      .refine((s) => !/replace[-_ ]?me|change[-_ ]?me|your[-_ ]?secret|example|^\$/i.test(s), {
+        message: 'ORIGIN_SECRET is still a placeholder; generate a random one',
+      })
+      .refine((s) => new Set(s).size >= 10, { message: 'ORIGIN_SECRET is too repetitive to be random' })
+      .optional(),
+  ),
   /** How long a one-time code stays valid. */
   OTP_TTL_MIN: z.coerce.number().int().min(2).max(30).default(10),
 });
@@ -64,9 +85,19 @@ if (parsed.data.COOKIE_SAMESITE === 'none' && parsed.data.NODE_ENV !== 'producti
 const mailTransport =
   parsed.data.MAIL_TRANSPORT ?? (parsed.data.NODE_ENV === 'production' ? 'smtp' : parsed.data.NODE_ENV === 'test' ? 'memory' : 'console');
 
-if (parsed.data.NODE_ENV === 'production' && mailTransport !== 'smtp') {
+if (parsed.data.NODE_ENV === 'production' && mailTransport !== 'smtp' && mailTransport !== 'gmail') {
   // eslint-disable-next-line no-console
-  console.error('Production must send real email: set MAIL_TRANSPORT=smtp (or leave it empty) and the SMTP_* variables.');
+  console.error('Production must send real email: set MAIL_TRANSPORT=gmail (with GMAIL_*) or smtp (with SMTP_*).');
+  process.exit(1);
+}
+if (mailTransport === 'gmail' && !(parsed.data.GMAIL_CLIENT_ID && parsed.data.GMAIL_CLIENT_SECRET && parsed.data.GMAIL_REFRESH_TOKEN)) {
+  // eslint-disable-next-line no-console
+  console.error('MAIL_TRANSPORT=gmail needs GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and GMAIL_REFRESH_TOKEN. Sign-in codes cannot be sent without them.');
+  process.exit(1);
+}
+if (parsed.data.NODE_ENV === 'production' && !parsed.data.ORIGIN_SECRET) {
+  // eslint-disable-next-line no-console
+  console.error('Production needs ORIGIN_SECRET, the header value the web host adds when it forwards /api requests.');
   process.exit(1);
 }
 if (mailTransport === 'smtp' && !(parsed.data.SMTP_HOST && parsed.data.SMTP_USER && parsed.data.SMTP_PASS)) {

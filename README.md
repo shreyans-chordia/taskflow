@@ -71,9 +71,9 @@ validation, cookie-only sessions, two-step sign-in and per-account data isolatio
 | Data | MongoDB 7 with Mongoose 8 |
 | Validation | zod 4, strict schemas on every request |
 | Auth | bcrypt, JWT access token + rotating refresh token in HttpOnly cookies, double-submit CSRF tokens, emailed one-time codes |
-| Email | Nodemailer over SMTP |
+| Email | Gmail API over HTTPS, or Nodemailer over SMTP |
 | Testing | Vitest, Testing Library, Supertest, mongodb-memory-server, Playwright |
-| CI | GitHub Actions (lint, typecheck, tests, build, `npm audit`, end-to-end), CodeQL, gitleaks, Dependabot |
+| CI | GitHub Actions (lint, typecheck, tests, build, `npm audit`, end-to-end), CodeQL, gitleaks |
 
 ## Getting started
 
@@ -135,13 +135,36 @@ rather than run with an unsafe configuration. See [`server/.env.example`](server
 | `ACCESS_TOKEN_TTL_MIN` / `REFRESH_TOKEN_TTL_DAYS` | `15` / `30` | Session lifetimes |
 | `COOKIE_SAMESITE` | `lax` | `none` only when the web app and API are on different domains (production, HTTPS) |
 | `TRUST_PROXY` | `0` | Number of reverse proxies in front of the API, so rate limits see real client IPs |
-| `MAIL_TRANSPORT` | `console` in development, `smtp` in production | Where one-time codes go |
-| `SMTP_*`, `MAIL_FROM` | – | SMTP server for real email |
+| `MAIL_TRANSPORT` | `console` in development, `smtp` in production | Where one-time codes go: `gmail`, `smtp`, `console` |
+| `GMAIL_*`, `SMTP_*`, `MAIL_FROM` | – | Gmail API or SMTP credentials for real email |
+| `ORIGIN_SECRET` | – | Header value the web host adds when forwarding `/api`; required in production |
 | `OTP_TTL_MIN` | `10` | Minutes a one-time code stays valid |
 
 ### Email
 
-Sign-in and reset codes are sent over SMTP. Any provider works; with Gmail, turn on 2-Step Verification, create an
+Sign-in and reset codes go out through one of two transports. In production the API will not start without one, so
+sign-in can never silently stop working.
+
+**Gmail API (`MAIL_TRANSPORT=gmail`)** sends over HTTPS, so it works on hosts that block SMTP ports (such as Render's
+free tier). Use a dedicated Gmail account and an OAuth client limited to the `gmail.send` scope:
+
+1. In Google Cloud, create a project, enable the Gmail API and configure the OAuth consent screen (External, scope
+   `https://www.googleapis.com/auth/gmail.send`). Set its publishing status to **In production**: refresh tokens of
+   apps left in Testing expire after 7 days.
+2. Create an OAuth client of type Web application with `https://developers.google.com/oauthplayground` as a
+   redirect URI.
+3. In the [OAuth 2.0 Playground](https://developers.google.com/oauthplayground), choose "Use your own OAuth
+   credentials", authorise the `gmail.send` scope as the dedicated account and exchange the code for a refresh token.
+
+```ini
+MAIL_TRANSPORT=gmail
+GMAIL_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
+GMAIL_CLIENT_SECRET=your-client-secret
+GMAIL_REFRESH_TOKEN=your-refresh-token
+MAIL_FROM=TaskFlow <taskflow.yourname@gmail.com>
+```
+
+**SMTP (`MAIL_TRANSPORT=smtp`)** works with any provider. With Gmail, turn on 2-Step Verification, create an
 [App Password](https://myaccount.google.com/apppasswords), and set:
 
 ```ini
@@ -154,8 +177,7 @@ SMTP_PASS=your-16-letter-app-password
 MAIL_FROM=TaskFlow <you@gmail.com>
 ```
 
-Port 587 must upgrade with STARTTLS (use `SMTP_SECURE=true` for port 465). In production the API will not start
-without SMTP settings, so sign-in can never silently stop working.
+Port 587 must upgrade with STARTTLS (use `SMTP_SECURE=true` for port 465).
 
 ## Testing
 
@@ -177,7 +199,7 @@ example `TASK-6`, `AUTH-7`); the catalogue is in [`docs/REQUIREMENTS.md`](docs/R
 flowchart LR
   SPA["React SPA<br/>3D desk · 2D fallback"] -- "JSON over HTTPS<br/>HttpOnly cookies + CSRF header" --> API["Express API<br/>validation · auth · rate limits"]
   API -- Mongoose --> DB[("MongoDB")]
-  API -- SMTP --> Mail(["Email: one-time codes"])
+  API -- "Gmail API / SMTP" --> Mail(["Email: one-time codes"])
 ```
 
 ```
@@ -209,14 +231,25 @@ please follow the [security policy](.github/SECURITY.md).
 
 ## Deploying
 
-TaskFlow runs anywhere Node.js and MongoDB do (for example Render or Railway with MongoDB Atlas). For production:
+The reference deployment puts the web app on Vercel and the API on Render, with MongoDB Atlas and the Gmail API.
+The browser only ever talks to the Vercel site: [`web/vercel.json`](web/vercel.json) serves the built app with
+security headers (including the Content-Security-Policy) and forwards `/api/*` to the API, adding the
+`x-origin-secret` header. The API refuses any request without that header, so its own URL cannot be called
+directly, and the session cookies stay first-party with `SameSite=Lax`.
 
-1. Build the API with `npm run build` and start it with `npm start` and `NODE_ENV=production`.
-2. Set a fresh `JWT_ACCESS_SECRET`, real SMTP settings and `CORS_ORIGINS` to your web app's origin.
-3. Serve the API over HTTPS. If the web app is on another domain, set `COOKIE_SAMESITE=none`; behind a proxy, set
-   `TRUST_PROXY`.
-4. Build the web app with `npm run build` and serve `web/dist` from a static host, with a Content-Security-Policy of
-   `default-src 'self'` plus the Google Fonts origins.
+1. **Database**: create a MongoDB Atlas cluster and a user with `readWrite` on the `taskflow` database only. Allow
+   only the API host's outbound IP ranges in Network Access.
+2. **API** (Render web service, root directory `server`):
+   - Build command `npm ci --include=dev && npm run build` (TypeScript is a dev dependency), start command `npm start`,
+     health check path `/api/health`.
+   - Environment: `NODE_ENV=production`, `NODE_VERSION=22`, `MONGODB_URI`, a fresh `JWT_ACCESS_SECRET`, a fresh
+     `ORIGIN_SECRET`, `CORS_ORIGINS=https://<your-app>.vercel.app`, `COOKIE_SAMESITE=lax`, `TRUST_PROXY` (the number
+     of proxies in front of the API; check the logged client IP after the first deploy) and the `GMAIL_*` settings.
+   - Generate each secret with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
+3. **Web app** (Vercel project, root directory `web`): set `API_ORIGIN` to the API's URL (for example
+   `https://taskflow-api.onrender.com`, no trailing slash) and `ORIGIN_SECRET` to the same value as the API's.
+4. Check the deployment: `/api/health` on the API URL answers, any other API path there is refused, and sign-in
+   works end to end through the Vercel site.
 
 ## Documentation
 
@@ -234,7 +267,7 @@ TaskFlow runs anywhere Node.js and MongoDB do (for example Render or Railway wit
 - [ ] Verify the email address at sign-up
 - [ ] Authenticator-app (TOTP) or passkey sign-in as a stronger second factor
 - [ ] Shared rate-limit store (Redis) for running more than one API instance
-- [ ] Public demo deployment
+- [ ] Public deployment
 
 ## Contributing
 

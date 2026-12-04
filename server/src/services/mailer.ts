@@ -3,6 +3,7 @@ import path from 'node:path';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
+import { createGmailSender } from './gmail.js';
 
 export interface Mail {
   to: string;
@@ -27,8 +28,19 @@ function smtpTransport(): Transporter {
   return smtp;
 }
 
+let gmail: ReturnType<typeof createGmailSender> | null = null;
+function gmailSender() {
+  gmail ??= createGmailSender({
+    clientId: env.GMAIL_CLIENT_ID!,
+    clientSecret: env.GMAIL_CLIENT_SECRET!,
+    refreshToken: env.GMAIL_REFRESH_TOKEN!,
+    from: env.MAIL_FROM,
+  });
+  return gmail;
+}
+
 /**
- * Sends one email through the configured transport. Throws when an SMTP server refuses it,
+ * Sends one email through the configured transport. Throws when an SMTP server or the Gmail API refuses it,
  * so callers can decide whether the user should hear about the failure.
  */
 export async function sendMail(mail: Mail): Promise<void> {
@@ -48,6 +60,9 @@ export async function sendMail(mail: Mail): Promise<void> {
     }
     case 'smtp':
       await smtpTransport().sendMail({ from: env.MAIL_FROM, ...mail });
+      return;
+    case 'gmail':
+      await gmailSender()(mail);
       return;
   }
 }
