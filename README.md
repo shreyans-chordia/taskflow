@@ -9,13 +9,15 @@
 Tasks are sticky notes on a corkboard, deadlines hang on a wall calendar, categories sit in trays on the shelf,
 and a Pomodoro clock ticks beside your notebook.
 
+**[Open TaskFlow →](https://taskflow-iota-woad.vercel.app)**
+
 [![CI](https://github.com/shreyans-chordia/taskflow/actions/workflows/ci.yml/badge.svg)](https://github.com/shreyans-chordia/taskflow/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/shreyans-chordia/taskflow/actions/workflows/codeql.yml/badge.svg)](https://github.com/shreyans-chordia/taskflow/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2F4E7A.svg)](LICENSE)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Node](https://img.shields.io/badge/node-%E2%89%A520.11-5FA04E?logo=node.js&logoColor=white)
 
-[Features](#features) · [Getting started](#getting-started) · [Architecture](#architecture) ·
+[Live app](https://taskflow-iota-woad.vercel.app) · [Features](#features) · [Getting started](#getting-started) · [Architecture](#architecture) ·
 [Security](#security) · [Documentation](#documentation)
 
 </div>
@@ -31,6 +33,12 @@ Most to-do apps are a list in a box. TaskFlow turns your tasks into a room you c
 is an object on the desk, and clicking it flies the camera over and opens the matching panel. Underneath the
 playful surface is a conventional, well-tested stack built to the standard of a public web service: strict input
 validation, cookie-only sessions, two-step sign-in and per-account data isolation proven by tests.
+
+## Try it
+
+TaskFlow is live at **https://taskflow-iota-woad.vercel.app**. Create a free account with any email address you can
+read: sign-in uses a one-time code sent by email. Your tasks are private to your account. The
+[privacy policy](PRIVACY.md) explains what is stored and how to have your account deleted.
 
 ## Features
 
@@ -244,7 +252,7 @@ directly, and the session cookies stay first-party with `SameSite=Lax`.
      health check path `/api/health`.
    - Environment: `NODE_ENV=production`, `NODE_VERSION=22`, `MONGODB_URI`, a fresh `JWT_ACCESS_SECRET`, a fresh
      `ORIGIN_SECRET`, `CORS_ORIGINS=https://<your-app>.vercel.app`, `COOKIE_SAMESITE=lax`, `TRUST_PROXY` (the number
-     of proxies in front of the API; check the logged client IP after the first deploy) and the `GMAIL_*` settings.
+     of proxies in front of the API: `4` for Vercel in front of Render; check the logged client IP after the first deploy) and the `GMAIL_*` settings.
    - Generate each secret with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
 3. **Web app** (Vercel project, root directory `web`): set `API_ORIGIN` to the API's URL (for example
    `https://taskflow-api.onrender.com`, no trailing slash) and `ORIGIN_SECRET` to the same value as the API's.
@@ -267,7 +275,7 @@ directly, and the session cookies stay first-party with `SameSite=Lax`.
 - [ ] Verify the email address at sign-up
 - [ ] Authenticator-app (TOTP) or passkey sign-in as a stronger second factor
 - [ ] Shared rate-limit store (Redis) for running more than one API instance
-- [ ] Public deployment
+- [x] Public deployment: [taskflow-iota-woad.vercel.app](https://taskflow-iota-woad.vercel.app)
 
 ## Contributing
 
